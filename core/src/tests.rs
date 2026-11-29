@@ -12,9 +12,9 @@ use crate::contract::{
     SERVICE_UUID_BYTES, VALUE_LEN_BYTES,
 };
 use crate::health::{
-    decode_scratch, encode_scratch, HealthMonitor, HealthSignals, RebootReason,
-    BLE_ERROR_TIMEOUT_MS, BOOT_TIMEOUT_MS, CORE1_STALL_TIMEOUT_MS, MQTT_OUTAGE_TIMEOUT_MS,
-    NO_IP_RESET_MS,
+    decode_fault_snapshot, decode_scratch, encode_fault_snapshot, encode_scratch, is_fault_reason,
+    FaultSnapshot, HealthMonitor, HealthSignals, RebootReason, BLE_ERROR_TIMEOUT_MS,
+    BOOT_TIMEOUT_MS, CORE1_STALL_TIMEOUT_MS, MQTT_OUTAGE_TIMEOUT_MS, NO_IP_RESET_MS,
 };
 use crate::lamp::{
     advance_lamp_generation, fault_level, lamp_generation_applied, FaultReason, LampEvent,
@@ -694,6 +694,7 @@ fn telemetry_encode_diag_exact_compact_json() {
         42,
         1234,
         0,
+        None,
     );
     let mut out = [0u8; MAX_DIAG_PAYLOAD];
     let len = encode_diag(snapshot, &mut out).expect("diag fits in MAX_DIAG_PAYLOAD");
@@ -721,13 +722,29 @@ fn telemetry_encode_diag_respects_exact_buffer_and_saturating_maximums() {
         ag: u32::MAX,
         lp: u32::MAX,
         to: u32::MAX,
+        lf: None,
     };
 
     let mut too_short = [0u8; 159];
     assert_eq!(encode_diag(snapshot, &mut too_short), None);
 
+    // Even fully saturated counters plus a last-fault snapshot must fit, so a
+    // long-lived device can never fail to publish diagnostics.
+    let worst = LampDiagnosticSnapshot {
+        lf: Some(FaultSnapshot {
+            reason: RebootReason::SelftestRevert,
+            pg: u32::MAX,
+            ag: u32::MAX,
+            idle_s: u16::MAX,
+            to: 15,
+        }),
+        why: FaultReason::LinkDown,
+        rst: "power-on-or-debugger",
+        reb: "selftest-revert",
+        ..snapshot
+    };
     let mut at_bound = [0u8; MAX_DIAG_PAYLOAD];
-    assert_eq!(encode_diag(snapshot, &mut at_bound), None);
+    assert!(encode_diag(worst, &mut at_bound).is_some());
 
     assert_eq!(saturating_counter_next(0), 1);
     assert_eq!(saturating_counter_next(u32::MAX - 1), u32::MAX);
@@ -759,6 +776,7 @@ fn telemetry_diag_maps_counter_reset_and_fault_fields_exactly() {
         8,
         700,
         2,
+        None,
     );
     let mut out = [0u8; MAX_DIAG_PAYLOAD];
     let len = encode_diag(snapshot, &mut out).expect("diagnostic snapshot fits");
@@ -1868,5 +1886,77 @@ fn health_long_ota_flashing_does_not_falsely_stall_core1() {
     assert_eq!(
         mon.evaluate(ota_end + CORE1_STALL_TIMEOUT_MS, sig),
         Some(RebootReason::Core1Stall)
+    );
+}
+
+#[test]
+fn fault_snapshot_roundtrips_and_saturates() {
+    let snap = FaultSnapshot {
+        reason: RebootReason::BleError,
+        pg: 9248,
+        ag: 9247,
+        idle_s: 61,
+        to: 3,
+    };
+    assert_eq!(
+        decode_fault_snapshot(encode_fault_snapshot(snap)),
+        Some(snap)
+    );
+
+    let sat = encode_fault_snapshot(FaultSnapshot {
+        to: 200,
+        idle_s: u16::MAX,
+        ..snap
+    });
+    let back = decode_fault_snapshot(sat).unwrap();
+    assert_eq!((back.to, back.idle_s), (15, u16::MAX));
+}
+
+#[test]
+fn fault_snapshot_rejects_power_on_and_bad_reason() {
+    assert_eq!(decode_fault_snapshot([0, 0, 0]), None);
+    assert_eq!(decode_fault_snapshot([u32::MAX; 3]), None);
+    // Valid magic but reason code 0 / 15 is not a reboot reason.
+    assert_eq!(decode_fault_snapshot([1, 1, 0x5A00_0000]), None);
+    assert_eq!(decode_fault_snapshot([1, 1, 0x5AF0_0000]), None);
+}
+
+#[test]
+fn only_supervised_faults_overwrite_the_snapshot() {
+    assert!(is_fault_reason(RebootReason::BleError));
+    assert!(is_fault_reason(RebootReason::Core1Stall));
+    assert!(!is_fault_reason(RebootReason::OtaSwap));
+    assert!(!is_fault_reason(RebootReason::SelftestRevert));
+}
+
+#[test]
+fn telemetry_diag_appends_last_fault_snapshot() {
+    let snapshot = LampDiagnosticSnapshot::new(
+        15,
+        50,
+        3,
+        3,
+        1,
+        FaultReason::None,
+        0,
+        "watchdog-forced",
+        "ota-swap",
+        3,
+        3,
+        90,
+        0,
+        Some(FaultSnapshot {
+            reason: RebootReason::BleError,
+            pg: 9248,
+            ag: 9247,
+            idle_s: 61,
+            to: 3,
+        }),
+    );
+    let mut out = [0u8; MAX_DIAG_PAYLOAD];
+    let len = encode_diag(snapshot, &mut out).expect("fits");
+    assert_eq!(
+        &out[..len],
+        br#"{"v":15,"up_s":50,"rx":3,"app":3,"flt":1,"why":"none","ble_err":0,"rst":"watchdog-forced","reb":"ota-swap","pg":3,"ag":3,"lp":90,"to":0,"lf":"ble-error","lpg":9248,"lag":9247,"li":61,"lt":3}"#
     );
 }

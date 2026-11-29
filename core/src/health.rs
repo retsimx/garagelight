@@ -74,6 +74,10 @@ pub const fn decode_scratch(word: u32) -> Option<RebootReason> {
     if inv != !code {
         return None;
     }
+    reason_from_code(code)
+}
+
+const fn reason_from_code(code: u8) -> Option<RebootReason> {
     match code {
         1 => Some(RebootReason::BootTimeout),
         2 => Some(RebootReason::Core1Stall),
@@ -206,4 +210,55 @@ impl Default for HealthMonitor {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Whether `reason` records a supervised fault (as opposed to a deliberate
+/// OTA swap / self-test revert). Only faults overwrite the persisted snapshot.
+pub const fn is_fault_reason(reason: RebootReason) -> bool {
+    !matches!(reason, RebootReason::OtaSwap | RebootReason::SelftestRevert)
+}
+
+/// Magic byte in the top of the third snapshot word.
+const SNAPSHOT_MAGIC: u32 = 0x5A;
+
+/// Lamp-handshake state captured at the moment of a fault reset, persisted in
+/// `WATCHDOG_SCRATCH1..3` (they survive a watchdog reset, not a power cycle).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FaultSnapshot {
+    pub reason: RebootReason,
+    /// Newest fact generation posted to the lamp owner (low 32 bits).
+    pub pg: u32,
+    /// Newest fact generation the lamp owner applied (low 32 bits).
+    pub ag: u32,
+    /// Seconds since the lamp task last looped (saturated to 16 bits).
+    pub idle_s: u16,
+    /// Timed-out lamp-apply waits (saturated to 15).
+    pub to: u8,
+}
+
+/// Encode a snapshot as the three words for `WATCHDOG_SCRATCH1..3`.
+pub const fn encode_fault_snapshot(s: FaultSnapshot) -> [u32; 3] {
+    let to = if s.to > 15 { 15 } else { s.to } as u32;
+    let w2 = (SNAPSHOT_MAGIC << 24) | ((s.reason as u32) << 20) | (to << 16) | s.idle_s as u32;
+    [s.pg, s.ag, w2]
+}
+
+/// Decode `WATCHDOG_SCRATCH1..3`; `None` if the magic or reason is invalid
+/// (e.g. after a power cycle, when the scratch registers read zero).
+pub const fn decode_fault_snapshot(words: [u32; 3]) -> Option<FaultSnapshot> {
+    let w2 = words[2];
+    if (w2 >> 24) != SNAPSHOT_MAGIC {
+        return None;
+    }
+    let reason = match reason_from_code(((w2 >> 20) & 0xF) as u8) {
+        Some(reason) => reason,
+        None => return None,
+    };
+    Some(FaultSnapshot {
+        reason,
+        pg: words[0],
+        ag: words[1],
+        idle_s: (w2 & 0xFFFF) as u16,
+        to: ((w2 >> 16) & 0xF) as u8,
+    })
 }

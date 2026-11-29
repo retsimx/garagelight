@@ -26,6 +26,8 @@ static RX_FACTS: AtomicU32 = AtomicU32::new(0);
 static LAMP_APPLIED: AtomicU32 = AtomicU32::new(0);
 static FAULT_ENTRIES: AtomicU32 = AtomicU32::new(0);
 static LAMP_LOOPS: AtomicU32 = AtomicU32::new(0);
+static LAMP_LAST_LOOP_MS: AtomicU32 = AtomicU32::new(0);
+static LAST_FAULT: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 static APPLY_TIMEOUTS: AtomicU32 = AtomicU32::new(0);
 static BLE_ERRS: AtomicU32 = AtomicU32::new(0);
 static RESET_REASON: AtomicU32 = AtomicU32::new(0);
@@ -77,8 +79,31 @@ pub fn record_ble_error() {
 /// Record one iteration of the lamp-owner loop (a frozen count means the lamp
 /// task is stuck; an advancing one with `pg != ag` means it is alive but not
 /// applying).
-pub fn record_lamp_loop() {
+pub fn record_lamp_loop(now_ms: u32) {
     saturating_fetch_add(&LAMP_LOOPS);
+    LAMP_LAST_LOOP_MS.store(now_ms, Ordering::Relaxed);
+}
+
+/// Whole seconds since the lamp task last looped (saturated to 16 bits).
+pub fn lamp_idle_s(now_ms: u32) -> u16 {
+    let idle = now_ms.wrapping_sub(LAMP_LAST_LOOP_MS.load(Ordering::Relaxed)) / 1000;
+    idle.min(u16::MAX as u32) as u16
+}
+
+/// Store the three `WATCHDOG_SCRATCH1..3` words read at boot.
+pub fn set_last_fault_words(words: [u32; 3]) {
+    for (slot, word) in LAST_FAULT.iter().zip(words) {
+        slot.store(word, Ordering::Relaxed);
+    }
+}
+
+/// Lamp-handshake snapshot persisted by the last supervised-fault reset, if any.
+pub fn last_fault() -> Option<garagelight_core::FaultSnapshot> {
+    garagelight_core::decode_fault_snapshot([
+        LAST_FAULT[0].load(Ordering::Relaxed),
+        LAST_FAULT[1].load(Ordering::Relaxed),
+        LAST_FAULT[2].load(Ordering::Relaxed),
+    ])
 }
 
 /// Record one bounded lamp-apply wait that timed out in the BLE task.

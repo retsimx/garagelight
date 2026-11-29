@@ -17,10 +17,10 @@
 //!   payload (<= ~200) + varint margin. Operators may send arbitrary reset
 //!   payloads; a larger one yields a clean `ResourceError`/disconnect, not
 //!   corruption.
-//! - `TX_BYTES = 512` holds the CONNECT workspace (~50 B) + the retained
+//! - `TX_BYTES = 640` holds the CONNECT workspace (~50 B) + the retained
 //!   SUBSCRIBE (~25 B) + the QoS-0 publish scratch (`MAX_FIXED_HEADER_SIZE` +
-//!   topic + the larger 224-byte diagnostic payload) + reconnect headroom. QoS 0
-//!   carries no replay state, but the SUBSCRIBE is retained until SUBACK; 512 is
+//!   topic + the larger 336-byte diagnostic payload) + reconnect headroom. QoS 0
+//!   carries no replay state, but the SUBSCRIBE is retained until SUBACK; 640 is
 //!   sized for the largest single diagnostic encode and reconnect state.
 
 use core::fmt::Write as _;
@@ -43,7 +43,7 @@ use garagelight_core::wifi::RejoinCounter;
 use crate::{logln, secrets, sensors, update};
 
 const RX_BYTES: usize = 256;
-const TX_BYTES: usize = 512;
+const TX_BYTES: usize = 640;
 const TCP_RX_BYTES: usize = 512;
 const TCP_TX_BYTES: usize = 512;
 
@@ -155,6 +155,7 @@ fn diagnostic_snapshot(fault_entries: u32) -> LampDiagnosticSnapshot<'static> {
         crate::lamp::applied_generation(),
         crate::health::lamp_loops(),
         crate::health::apply_timeouts(),
+        crate::health::last_fault(),
     )
 }
 

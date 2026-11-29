@@ -272,7 +272,7 @@ async fn lamp_task(pin: Peri<'static, PIN_28>) {
     READY.store(true, Ordering::Relaxed);
 
     loop {
-        crate::health::record_lamp_loop();
+        crate::health::record_lamp_loop(Instant::now().as_millis() as u32);
         let period = if lamp.machine.fault_reason() == FaultReason::None {
             Duration::from_secs(1)
         } else {

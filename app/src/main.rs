@@ -33,6 +33,9 @@ async fn main(spawner: Spawner) {
     };
     let sw_reason = garagelight_core::decode_scratch(wd.get_scratch(0));
     wd.set_scratch(0, 0);
+    // Scratch 1..3 hold the lamp-handshake snapshot of the last supervised
+    // fault reset; leave them in place so later OTA reboots do not erase it.
+    health::set_last_fault_words([wd.get_scratch(1), wd.get_scratch(2), wd.get_scratch(3)]);
     health::set_reset_reason(reset_reason);
     health::set_reboot_reason(sw_reason);
 

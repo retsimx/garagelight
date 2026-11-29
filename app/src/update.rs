@@ -73,8 +73,24 @@ pub fn feed(timeout: Duration) {
 pub fn reboot(reason: garagelight_core::RebootReason) -> ! {
     logln!("reboot reason={}", reason.as_str());
     crate::logging::flush();
+    // Persist the lamp-handshake state for supervised faults only, so a later
+    // deliberate OTA reboot does not erase the evidence.
+    let snapshot = garagelight_core::is_fault_reason(reason).then(|| {
+        garagelight_core::encode_fault_snapshot(garagelight_core::FaultSnapshot {
+            reason,
+            pg: crate::lamp::posted_generation(),
+            ag: crate::lamp::applied_generation(),
+            idle_s: crate::health::lamp_idle_s(Instant::now().as_millis() as u32),
+            to: crate::health::apply_timeouts().min(15) as u8,
+        })
+    });
     WATCHDOG.lock(|cell| {
         if let Some(wd) = cell.borrow_mut().as_mut() {
+            if let Some(words) = snapshot {
+                for (i, word) in words.into_iter().enumerate() {
+                    wd.set_scratch(1 + i, word);
+                }
+            }
             wd.set_scratch(0, garagelight_core::encode_scratch(reason));
             wd.trigger_reset();
         } else {

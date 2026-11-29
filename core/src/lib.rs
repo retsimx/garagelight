@@ -21,9 +21,9 @@ pub use contract::{
     SERVICE_UUID_BYTES, VALUE_LEN_BYTES,
 };
 pub use health::{
-    decode_scratch, encode_scratch, HealthMonitor, HealthSignals, RebootReason,
-    BLE_ERROR_TIMEOUT_MS, BOOT_TIMEOUT_MS, CORE1_STALL_TIMEOUT_MS, MQTT_OUTAGE_TIMEOUT_MS,
-    NO_IP_RESET_MS,
+    decode_fault_snapshot, decode_scratch, encode_fault_snapshot, encode_scratch, is_fault_reason,
+    FaultSnapshot, HealthMonitor, HealthSignals, RebootReason, BLE_ERROR_TIMEOUT_MS,
+    BOOT_TIMEOUT_MS, CORE1_STALL_TIMEOUT_MS, MQTT_OUTAGE_TIMEOUT_MS, NO_IP_RESET_MS,
 };
 pub use lamp::{
     advance_lamp_generation, fault_level, lamp_generation_applied, FaultReason, LampEvent,

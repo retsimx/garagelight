@@ -6,6 +6,7 @@
 use core::fmt::{self, Write};
 use core::net::Ipv4Addr;
 
+use crate::health::FaultSnapshot;
 use crate::lamp::FaultReason;
 use crate::sensor::Sample;
 
@@ -21,8 +22,9 @@ pub const DIAG_TOPIC: &str = "garagelight/diag";
 /// Periodic diagnostic publication interval.
 pub const DIAG_INTERVAL_MS: u64 = 60_000;
 /// Upper bound for a compact `garagelight/diag` JSON payload (realistic values
-/// are ~150 bytes; saturated counters overflow and are rejected, not truncated).
-pub const MAX_DIAG_PAYLOAD: usize = 224;
+/// are ~150-220 bytes; the saturated worst case, including the last-fault
+/// object, is 326 bytes and is covered by a test).
+pub const MAX_DIAG_PAYLOAD: usize = 336;
 
 /// Saturating policy for production counters exposed over diagnostics.
 pub const fn saturating_counter_next(value: u32) -> u32 {
@@ -49,6 +51,8 @@ pub struct LampDiagnosticSnapshot<'a> {
     pub lp: u32,
     /// Bounded lamp-apply waits that timed out in the BLE task.
     pub to: u32,
+    /// Lamp-handshake state captured at the last fault reset, if any.
+    pub lf: Option<FaultSnapshot>,
 }
 
 impl<'a> LampDiagnosticSnapshot<'a> {
@@ -67,6 +71,7 @@ impl<'a> LampDiagnosticSnapshot<'a> {
         ag: u32,
         lp: u32,
         to: u32,
+        lf: Option<FaultSnapshot>,
     ) -> Self {
         Self {
             v,
@@ -82,6 +87,7 @@ impl<'a> LampDiagnosticSnapshot<'a> {
             ag,
             lp,
             to,
+            lf,
         }
     }
 }
@@ -207,6 +213,20 @@ pub fn encode_diag(snapshot: LampDiagnosticSnapshot<'_>, out: &mut [u8]) -> Opti
         snapshot.to,
     )
     .ok()?;
+    if let Some(lf) = snapshot.lf {
+        // Replace the closing brace with the last-fault object fields.
+        writer.len -= 1;
+        write!(
+            writer,
+            ",\"lf\":\"{}\",\"lpg\":{},\"lag\":{},\"li\":{},\"lt\":{}}}",
+            lf.reason.as_str(),
+            lf.pg,
+            lf.ag,
+            lf.idle_s,
+            lf.to,
+        )
+        .ok()?;
+    }
     Some(writer.len)
 }
 

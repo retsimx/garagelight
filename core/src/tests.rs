@@ -690,14 +690,18 @@ fn telemetry_encode_diag_exact_compact_json() {
         0,
         "power-on-or-debugger",
         "none",
+        42,
+        42,
+        1234,
+        0,
     );
     let mut out = [0u8; MAX_DIAG_PAYLOAD];
     let len = encode_diag(snapshot, &mut out).expect("diag fits in MAX_DIAG_PAYLOAD");
     assert_eq!(
         &out[..len],
-        br#"{"v":12,"up_s":123,"rx":42,"app":42,"flt":1,"why":"leash","ble_err":0,"rst":"power-on-or-debugger","reb":"none"}"#
+        br#"{"v":12,"up_s":123,"rx":42,"app":42,"flt":1,"why":"leash","ble_err":0,"rst":"power-on-or-debugger","reb":"none","pg":42,"ag":42,"lp":1234,"to":0}"#
     );
-    assert!(len <= 160);
+    assert!(len <= MAX_DIAG_PAYLOAD);
     assert!(!out[..len].contains(&b'.'), "diag JSON must not use floats");
 }
 
@@ -713,6 +717,10 @@ fn telemetry_encode_diag_respects_exact_buffer_and_saturating_maximums() {
         ble_err: u32::MAX,
         rst: "not-a-reset",
         reb: "not-a-reboot",
+        pg: u32::MAX,
+        ag: u32::MAX,
+        lp: u32::MAX,
+        to: u32::MAX,
     };
 
     let mut too_short = [0u8; 159];
@@ -747,13 +755,17 @@ fn telemetry_diag_maps_counter_reset_and_fault_fields_exactly() {
         3,
         "watchdog-forced",
         "mqtt-outage",
+        9,
+        8,
+        700,
+        2,
     );
     let mut out = [0u8; MAX_DIAG_PAYLOAD];
     let len = encode_diag(snapshot, &mut out).expect("diagnostic snapshot fits");
 
     assert_eq!(
         &out[..len],
-        br#"{"v":11,"up_s":720,"rx":9,"app":9,"flt":2,"why":"link_down","ble_err":3,"rst":"watchdog-forced","reb":"mqtt-outage"}"#
+        br#"{"v":11,"up_s":720,"rx":9,"app":9,"flt":2,"why":"link_down","ble_err":3,"rst":"watchdog-forced","reb":"mqtt-outage","pg":9,"ag":8,"lp":700,"to":2}"#
     );
     assert!(len <= MAX_DIAG_PAYLOAD);
     assert_eq!(MQTT_TOPIC, "garage/temperature");

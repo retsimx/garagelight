@@ -20,8 +20,9 @@ pub const MAX_SAMPLE_PAYLOAD: usize = 54;
 pub const DIAG_TOPIC: &str = "garagelight/diag";
 /// Periodic diagnostic publication interval.
 pub const DIAG_INTERVAL_MS: u64 = 60_000;
-/// Upper bound for a compact `garagelight/diag` JSON payload.
-pub const MAX_DIAG_PAYLOAD: usize = 160;
+/// Upper bound for a compact `garagelight/diag` JSON payload (realistic values
+/// are ~150 bytes; saturated counters overflow and are rejected, not truncated).
+pub const MAX_DIAG_PAYLOAD: usize = 224;
 
 /// Saturating policy for production counters exposed over diagnostics.
 pub const fn saturating_counter_next(value: u32) -> u32 {
@@ -40,6 +41,14 @@ pub struct LampDiagnosticSnapshot<'a> {
     pub ble_err: u32,
     pub rst: &'a str,
     pub reb: &'a str,
+    /// Newest fact generation posted to the lamp owner (low 32 bits).
+    pub pg: u32,
+    /// Newest fact generation the lamp owner has applied (low 32 bits).
+    pub ag: u32,
+    /// Lamp-owner loop iterations; frozen means the lamp task itself is stuck.
+    pub lp: u32,
+    /// Bounded lamp-apply waits that timed out in the BLE task.
+    pub to: u32,
 }
 
 impl<'a> LampDiagnosticSnapshot<'a> {
@@ -54,6 +63,10 @@ impl<'a> LampDiagnosticSnapshot<'a> {
         ble_err: u32,
         rst: &'a str,
         reb: &'a str,
+        pg: u32,
+        ag: u32,
+        lp: u32,
+        to: u32,
     ) -> Self {
         Self {
             v,
@@ -65,6 +78,10 @@ impl<'a> LampDiagnosticSnapshot<'a> {
             ble_err,
             rst,
             reb,
+            pg,
+            ag,
+            lp,
+            to,
         }
     }
 }
@@ -174,7 +191,7 @@ pub fn encode_diag(snapshot: LampDiagnosticSnapshot<'_>, out: &mut [u8]) -> Opti
     let reb = safe_reboot_reason(snapshot.reb);
     write!(
         writer,
-        "{{\"v\":{},\"up_s\":{},\"rx\":{},\"app\":{},\"flt\":{},\"why\":\"{}\",\"ble_err\":{},\"rst\":\"{}\",\"reb\":\"{}\"}}",
+        "{{\"v\":{},\"up_s\":{},\"rx\":{},\"app\":{},\"flt\":{},\"why\":\"{}\",\"ble_err\":{},\"rst\":\"{}\",\"reb\":\"{}\",\"pg\":{},\"ag\":{},\"lp\":{},\"to\":{}}}",
         snapshot.v,
         snapshot.up_s,
         snapshot.rx,
@@ -184,6 +201,10 @@ pub fn encode_diag(snapshot: LampDiagnosticSnapshot<'_>, out: &mut [u8]) -> Opti
         snapshot.ble_err,
         rst,
         reb,
+        snapshot.pg,
+        snapshot.ag,
+        snapshot.lp,
+        snapshot.to,
     )
     .ok()?;
     Some(writer.len)

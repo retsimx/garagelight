@@ -19,7 +19,7 @@
 //!   corruption.
 //! - `TX_BYTES = 512` holds the CONNECT workspace (~50 B) + the retained
 //!   SUBSCRIBE (~25 B) + the QoS-0 publish scratch (`MAX_FIXED_HEADER_SIZE` +
-//!   topic + the larger 160-byte diagnostic payload) + reconnect headroom. QoS 0
+//!   topic + the larger 224-byte diagnostic payload) + reconnect headroom. QoS 0
 //!   carries no replay state, but the SUBSCRIBE is retained until SUBACK; 512 is
 //!   sized for the largest single diagnostic encode and reconnect state.
 
@@ -151,6 +151,10 @@ fn diagnostic_snapshot(fault_entries: u32) -> LampDiagnosticSnapshot<'static> {
         crate::health::ble_errs(),
         crate::health::reset_reason(),
         crate::health::reboot_reason(),
+        crate::lamp::posted_generation(),
+        crate::lamp::applied_generation(),
+        crate::health::lamp_loops(),
+        crate::health::apply_timeouts(),
     )
 }
 

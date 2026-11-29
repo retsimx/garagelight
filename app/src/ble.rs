@@ -2,7 +2,7 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use embassy_executor::Spawner;
-use embassy_time::{Duration, Timer};
+use embassy_time::{with_timeout, Duration, Timer};
 use static_cell::StaticCell;
 use trouble_host::att::{AttClient, AttCmd, AttReq};
 use trouble_host::prelude::*;
@@ -36,6 +36,30 @@ pub fn spawn(spawner: Spawner, controller: BleController) {
     spawner.spawn(host_runner_task(stack).unwrap());
     spawner.spawn(peripheral_task(stack).unwrap());
     logln!("ble_started");
+}
+
+/// Wait for the lamp owner to apply `generation`, bounded.
+///
+/// An unbounded wait here parks the only BLE task inside the connection loop:
+/// no ATT response is sent and advertising never resumes, while the BLE health
+/// flag (which only tracks task exit and runner errors) stays green. On
+/// timeout we mark BLE unhealthy so the health monitor resets the chip if the
+/// lamp path stays stuck, count a BLE error for diagnostics, and let the caller
+/// answer the central so the loop keeps running.
+async fn wait_applied_bounded(generation: u64) {
+    match with_timeout(
+        Duration::from_millis(garagelight_core::LAMP_APPLY_TIMEOUT_MS),
+        crate::lamp::wait_fact_applied(generation),
+    )
+    .await
+    {
+        Ok(()) => crate::health::set_ble_healthy(true),
+        Err(_) => {
+            crate::health::record_ble_error();
+            crate::health::set_ble_healthy(false);
+            logln!("ble_apply_timeout");
+        }
+    }
 }
 
 #[embassy_executor::task]
@@ -181,7 +205,7 @@ async fn peripheral_task(stack: &'static Stack<'static, BleController, DefaultPa
                                 match event.accept() {
                                     Ok(reply) => {
                                         let generation = crate::lamp::post_fact(fact);
-                                        crate::lamp::wait_fact_applied(generation).await;
+                                        wait_applied_bounded(generation).await;
                                         logln!("ble_fact value={}", first.unwrap_or(0));
                                         reply.send().await;
                                     }
@@ -235,7 +259,7 @@ async fn peripheral_task(stack: &'static Stack<'static, BleController, DefaultPa
                                 match event.accept() {
                                     Ok(reply) => {
                                         let generation = crate::lamp::post_fact(fact);
-                                        crate::lamp::wait_fact_applied(generation).await;
+                                        wait_applied_bounded(generation).await;
                                         logln!("ble_fact value={}", first.unwrap_or(0));
                                         reply.send().await;
                                     }

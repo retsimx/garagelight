@@ -72,6 +72,17 @@ impl FaultReason {
     }
 }
 
+/// Longest the BLE task waits for the lamp owner to apply a fact before it
+/// gives up, reports BLE unhealthy and answers the central anyway.
+///
+/// Must stay well under the central's write-response timeout
+/// ([`crate::contract::KEEPALIVE_TIMEOUT_MS`]) so the ATT response still
+/// arrives in time and the connection loop is never wedged by a stalled lamp
+/// path.
+pub const LAMP_APPLY_TIMEOUT_MS: u64 = 1_000;
+
+const _: () = assert!(LAMP_APPLY_TIMEOUT_MS < crate::contract::KEEPALIVE_TIMEOUT_MS as u64);
+
 /// Advance a lamp-fact handshake generation without a rollover.
 ///
 /// `u64::MAX` is a terminal generation: the app keeps that proof value and

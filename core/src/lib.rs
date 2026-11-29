@@ -28,7 +28,7 @@ pub use health::{
 pub use lamp::{
     advance_lamp_generation, fault_level, lamp_generation_applied, FaultReason, LampEvent,
     LampMachine, FAULT_CYCLE_MS, FAULT_OFF1_MS, FAULT_OFF2_MS, FAULT_ON1_MS, FAULT_ON2_MS,
-    LAMP_ON_LEVEL,
+    LAMP_APPLY_TIMEOUT_MS, LAMP_ON_LEVEL,
 };
 pub use layout::{
     ACTIVE_BYTES, BOOTLOADER_BASE, BOOTLOADER_BYTES, DFU_BASE, DFU_BYTES, FLASH_BASE, FLASH_BYTES,

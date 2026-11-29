@@ -84,7 +84,7 @@ cargo build --release --target thumbv6m-none-eabi
 
 The firmware version is the single bare integer in the repo-root `VERSION` file, which
 `app/build.rs` reads and injects as `GARAGELIGHT_BUILD_VERSION`; the running firmware reports
-it in the boot log. This release sets `VERSION` to `13`. The build fails if `VERSION` is
+it in the boot log. This release sets `VERSION` to `14`. The build fails if `VERSION` is
 not a bare integer, or if `app/src/secrets.rs` is absent (the error names the `cp` above).
 
 Measure the image against the 780 KiB (798,720 B) ACTIVE budget; CI enforces the same gate
@@ -478,13 +478,13 @@ bounded watchdog reset.
   `core/src/contract.rs`) keeps payload `{"temp": <int>, "humidity": <int>, "version": <int>}`
   (`core/src/telemetry.rs`), **QoS 0**, published once per fresh DHT11 sample (every
   15 s; `core/src/sensor.rs`). A failed sensor read signals nothing and is not published.
-  For this release the `version` value is `13` from `garagelight_app::VERSION`.
+  For this release the `version` value is `14` from `garagelight_app::VERSION`.
 - **Diagnostics** — independent topic `garagelight/diag` publishes compact JSON **QoS 0**,
   immediately after a usable MQTT session and every `60 s`, and immediately when
   `fault_entries` changes. The exact fields are `v`, `up_s`, `rx`, `app`, `flt`, `why`,
-  `ble_err`, `rst`, and `reb`; `v` is `garagelight_app::VERSION` (13 in this release),
-  `why` is `boot|link_down|leash|none`, and reset/reboot strings are allow-listed. Payloads
-  are bounded to 160 bytes and are not retained.
+  `ble_err`, `rst`, `reb`, `pg`, `ag`, `lp`, and `to`; `v` is `garagelight_app::VERSION` (14 in this release),
+  `why` is `boot|link_down|leash|none`; `pg`/`ag` are the posted/applied lamp-fact generations (low 32 bits), `lp` counts lamp-task loop iterations and `to` counts timed-out lamp-apply waits; and reset/reboot strings are allow-listed. Payloads
+  are bounded to 224 bytes and are not retained.
 - **Subscribe** — `garagelight/reset` (`core/src/telemetry.rs`); any message on that
   exact topic logs `mqtt_reset_received` and calls `update::request_check()`
   (`app/src/update.rs`), which logs `ota_check_requested` and triggers an OTA check via

@@ -56,6 +56,7 @@ async fn wait_applied_bounded(generation: u64) {
         Ok(()) => crate::health::set_ble_healthy(true),
         Err(_) => {
             crate::health::record_ble_error();
+            crate::health::record_apply_timeout();
             crate::health::set_ble_healthy(false);
             logln!("ble_apply_timeout");
         }

@@ -134,6 +134,16 @@ pub fn post_fact(fact: garagelight_core::contract::BeamFact) -> u64 {
     generation
 }
 
+/// Newest fact generation posted (low 32 bits), for diagnostics.
+pub fn posted_generation() -> u32 {
+    NEXT_EVENT.load(PortableOrdering::Relaxed) as u32
+}
+
+/// Newest fact generation applied by the lamp owner (low 32 bits).
+pub fn applied_generation() -> u32 {
+    APPLIED_FACT.load(PortableOrdering::Relaxed) as u32
+}
+
 /// Wait until the exact fact generation has been applied and GPIO28 driven
 /// before an ATT Write Response can be sent.
 pub async fn wait_fact_applied(generation: u64) {
@@ -262,6 +272,7 @@ async fn lamp_task(pin: Peri<'static, PIN_28>) {
     READY.store(true, Ordering::Relaxed);
 
     loop {
+        crate::health::record_lamp_loop();
         let period = if lamp.machine.fault_reason() == FaultReason::None {
             Duration::from_secs(1)
         } else {

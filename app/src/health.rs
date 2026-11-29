@@ -25,6 +25,8 @@ static OTA_FLASHING: AtomicBool = AtomicBool::new(false);
 static RX_FACTS: AtomicU32 = AtomicU32::new(0);
 static LAMP_APPLIED: AtomicU32 = AtomicU32::new(0);
 static FAULT_ENTRIES: AtomicU32 = AtomicU32::new(0);
+static LAMP_LOOPS: AtomicU32 = AtomicU32::new(0);
+static APPLY_TIMEOUTS: AtomicU32 = AtomicU32::new(0);
 static BLE_ERRS: AtomicU32 = AtomicU32::new(0);
 static RESET_REASON: AtomicU32 = AtomicU32::new(0);
 static REBOOT_REASON: AtomicU32 = AtomicU32::new(0);
@@ -70,6 +72,26 @@ pub fn record_fault_entry() {
 /// Record one invalid write or GATT boundary processing error.
 pub fn record_ble_error() {
     saturating_fetch_add(&BLE_ERRS);
+}
+
+/// Record one iteration of the lamp-owner loop (a frozen count means the lamp
+/// task is stuck; an advancing one with `pg != ag` means it is alive but not
+/// applying).
+pub fn record_lamp_loop() {
+    saturating_fetch_add(&LAMP_LOOPS);
+}
+
+/// Record one bounded lamp-apply wait that timed out in the BLE task.
+pub fn record_apply_timeout() {
+    saturating_fetch_add(&APPLY_TIMEOUTS);
+}
+
+pub fn lamp_loops() -> u32 {
+    LAMP_LOOPS.load(Ordering::Relaxed)
+}
+
+pub fn apply_timeouts() -> u32 {
+    APPLY_TIMEOUTS.load(Ordering::Relaxed)
 }
 
 pub fn rx_facts() -> u32 {
